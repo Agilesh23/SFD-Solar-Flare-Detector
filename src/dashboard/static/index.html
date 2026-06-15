@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aditya-L1 Solar Flare Intelligence Platform</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <!-- Chart.js for high-performance canvas plotting -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.354.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+    <!-- Background glowing ambient orbs -->
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+
+    <div class="app-container">
+        <!-- Main Glassmorphic Header -->
+        <header class="main-header">
+            <div class="brand">
+                <i data-lucide="sun" class="solar-icon animated-sun"></i>
+                <div class="title-area">
+                    <h1>ADITYA-L1</h1>
+                    <span class="subtitle">Solar Flare Intelligence Platform</span>
+                </div>
+            </div>
+            
+            <div class="header-widgets">
+                <div class="status-widget">
+                    <span class="widget-label">OBSERVATORY STATUS</span>
+                    <div class="status-indicator">
+                        <span class="status-dot green-glow" id="system-status-dot"></span>
+                        <span class="status-text" id="system-status-text">NOMINAL</span>
+                    </div>
+                </div>
+                
+                <div class="status-widget">
+                    <span class="widget-label">LIVE STREAM</span>
+                    <div class="status-indicator">
+                        <span class="status-dot green-glow" id="conn-status-dot"></span>
+                        <span class="status-text" id="conn-status-text">CONNECTED</span>
+                    </div>
+                </div>
+
+                <div class="status-widget hide-mobile">
+                    <span class="widget-label">LATENCY</span>
+                    <span class="status-val" id="latency-val">0.000s</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dashboard Layout Grid -->
+        <main class="dashboard-grid">
+            <!-- Left Column: Scientific Data Visualization -->
+            <section class="viz-panel">
+                <!-- Instrument Flux Chart Card -->
+                <div class="dashboard-card chart-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i data-lucide="activity" class="card-icon text-orange"></i>
+                            <h2>X-Ray Light Curves</h2>
+                        </div>
+                        <div class="chart-legend">
+                            <span class="legend-item"><span class="legend-color bg-orange"></span>SoLEXS (SXR: 1–30 keV)</span>
+                            <span class="legend-item"><span class="legend-color bg-blue"></span>HEL1OS (HXR: 30–150 keV)</span>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="fluxChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Forecast Probability Chart Card -->
+                <div class="dashboard-card chart-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i data-lucide="eye" class="card-icon text-yellow"></i>
+                            <h2>Flare Forecasting Engine</h2>
+                        </div>
+                        <div class="forecast-status">
+                            <span class="widget-label">CURRENT PROBABILITY (30M HORIZON)</span>
+                            <span class="forecast-percentage" id="current-prob-text">0.0%</span>
+                        </div>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="forecastChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Column: Alert Center & Catalog -->
+            <section class="data-panel">
+                <!-- Graded Active Alert Center -->
+                <div class="dashboard-card alerts-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i data-lucide="bell" class="card-icon text-red"></i>
+                            <h2>Operational Warnings</h2>
+                        </div>
+                        <span class="badge" id="alert-count-badge">0 ACTIVE</span>
+                    </div>
+                    <div class="alerts-container" id="alerts-list">
+                        <div class="empty-state">
+                            <i data-lucide="shield-check" class="empty-icon text-green"></i>
+                            <p>All space environments nominal. No active alerts.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Master Event Catalogue -->
+                <div class="dashboard-card catalogue-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i data-lucide="database" class="card-icon text-purple"></i>
+                            <h2>Master Flare Catalogue</h2>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table class="catalogue-table">
+                            <thead>
+                                <tr>
+                                    <th>PEAK TIME (UTC)</th>
+                                    <th>GOES CLASS</th>
+                                    <th>PEAK FLUX</th>
+                                    <th>CONFIDENCE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="catalog-body">
+                                <tr>
+                                    <td colspan="4" class="table-empty">Awaiting solar events...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Script integrations -->
+    <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# SQLite Databases
+*.db
+*.db-shm
+*.db-wal
+
+# Pytest Cache
+.pytest_cache/
+
+# Model Registry Binaries (keep metadata if needed, ignore weights)
+*.pkl
+*.pth
+models/latest/tree_model.pkl
+models/latest/lstm_model.pth
+
+# OS files
+.DS_Store
+Thumbs.db

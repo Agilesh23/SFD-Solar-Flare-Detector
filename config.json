@@ -1,0 +1,45 @@
+{
+  "sfd_version": "2.0.0",
+  "storage": {
+    "db_path": "solar_flare_data.db",
+    "max_history_seconds": 7200
+  },
+  "ingestion": {
+    "cadence_seconds": 1.0,
+    "solexs_bg_base": 5.0e-7,
+    "hel1os_bg_base": 10.0,
+    "solexs_dead_time_coef": 50000.0,
+    "hel1os_dead_time_coef": 0.0001,
+    "spike_prob": 0.0005,
+    "dropout_prob": 0.01
+  },
+  "preprocessing": {
+    "spike_window": 5,
+    "spike_threshold": 5.0,
+    "bg_window_size": 7200,
+    "cap_dtf": 0.95,
+    "max_gap_seconds": 15
+  },
+  "nowcasting": {
+    "sxr_k": 5.0,
+    "hxr_k": 6.0,
+    "merge_window_seconds": 1800
+  },
+  "forecasting": {
+    "forecast_horizon_seconds": 1800,
+    "lead_latency_seconds": 60,
+    "sequence_len": 300,
+    "alpha": 1e-11,
+    "n_estimators": 50,
+    "max_depth": 4,
+    "learning_rate": 0.05,
+    "test_split_rotation_count": 2
+  },
+  "alerting": {
+    "webhook_url": "http://localhost:8000/api/mock_webhook"
+  },
+  "dashboard": {
+    "port": 8000,
+    "points_threshold": 500
+  }
+}

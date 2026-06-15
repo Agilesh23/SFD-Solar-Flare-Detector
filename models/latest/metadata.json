@@ -1,0 +1,25 @@
+{
+  "platt_a": -2.7239441911338473,
+  "platt_b": -8.234043894233341,
+  "features_list": [
+    "solexs_flux_adj",
+    "hel1os_flux_adj",
+    "solexs_diff_10",
+    "solexs_diff_60",
+    "solexs_diff_300",
+    "solexs_ratio_300_3600",
+    "hel1os_int_300",
+    "hel1os_int_600",
+    "hel1os_int_1800",
+    "hel1os_vol_60",
+    "hardness_ratio_adj",
+    "ndi"
+  ],
+  "sequence_len": 300,
+  "forecast_horizon": 1800,
+  "lead_latency": 60,
+  "serialized_at": "2026-06-15T08:34:28.106387+00:00",
+  "xgboost_available": false,
+  "sklearn_available": false,
+  "torch_available": false
+}
