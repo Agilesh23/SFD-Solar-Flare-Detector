@@ -61,12 +61,10 @@ class AlertRouter:
         
         # Log locally
         log_msg = f"ALERT DISPATCHED [{severity.upper()}] - Type: {alert_type}. Latency: {latency_seconds:.3f}s. Details: {details}"
-        if severity.upper() == "RED":
-            logger.critical(log_msg)
-        elif severity.upper() == "ORANGE":
-            logger.error(log_msg)
-        elif severity.upper() == "YELLOW":
+        if severity.upper() in ("RED", "ORANGE"):
             logger.warning(log_msg)
+        elif severity.upper() == "YELLOW":
+            logger.info(log_msg)
         else:
             logger.info(log_msg)
             

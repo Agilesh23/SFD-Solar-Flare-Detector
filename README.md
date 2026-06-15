@@ -1,154 +1,163 @@
-# SFD v2 - Solar Flare Detector
+# Solar Flare Detector (SFD) v2
 
-An end-to-end automated space weather processing pipeline designed to ingest, align, nowcast, and forecast solar flares using dual-instrument telemetry from ISRO's Aditya-L1 satellite:
-* **SoLEXS** (Solar Low Energy X-ray Spectrometer) - Soft X-rays (SXR, 1-30 keV) measuring thermal plasma parameters.
-* **HEL1OS** (High Energy L1 Orbiting X-ray Spectrometer) - Hard X-rays (HXR, 30-150 keV) capturing non-thermal impulsive electron acceleration.
-
-The pipeline comprises a high-cadence 1 Hz ingestion daemon, a SQLite storage backend with Write-Ahead Logging (WAL), an ensemble ML forecasting model, a real-time nowcasting engine, and a FastAPI Gateway with a WebSocket-based live dashboard.
+An end-to-end automated space weather processing pipeline designed to ingest, align, nowcast, and forecast solar flares using telemetry from ISRO's Aditya-L1 satellite. This system integrates real-time data ingestion, physics-based telemetry processing, machine learning forecasting, statistical drift monitoring, and an interactive dashboard.
 
 ---
 
-## 1. Directory Structure & Architecture
+## 1. Directory Structure and Architecture
 
-```text
-SFD/
-├── config.json                       # Central pipeline configuration parameters
-├── context.md                        # Context and domain background
-├── README.md                         # This file
-├── mlops/
-│   ├── feature_store/
-│   │   └── definitions.py            # Feature engineering schema definitions
-│   └── monitoring/
-│       └── drift_detector.py         # Kolmogorov-Smirnov statistical drift monitoring
-├── models/
-│   └── latest/
-│       └── metadata.json             # Registered forecasting model metadata & performance metrics
-├── src/
-│   ├── config.py                     # Configuration loader
-│   ├── logging_config.py             # JSON structured log formatter
-│   ├── pipeline_daemon.py            # 1 Hz ingestion daemon (simulation, alignment, & push)
-│   ├── alerting/
-│   │   └── router.py                 # Outbound webhook alert routing
-│   ├── dashboard/
-│   │   ├── server.py                 # FastAPI API/WebSocket server
-│   │   └── static/                   # Frontend assets (index.html, style.css, app.js)
-│   ├── forecasting/
-│   │   ├── features.py               # 12-channel rolling feature engineering pipeline
-│   │   └── model.py                  # PyTorch LSTM + XGBoost/RF ensemble training & evaluation
-│   ├── ingestion/
-│   │   ├── contracts.py              # Ingestion data validation models
-│   │   ├── fits_parser.py            # Telemetry parser
-│   │   ├── interfaces.py             # Telemetry reader interfaces
-│   │   └── simulator.py              # Real-time Aditya-L1 solar flare simulation engine
-│   ├── nowcasting/
-│   │   └── detector.py               # Decoupled SXR/HXR nowcast and catalogue merging
-│   ├── preprocessing/
-│   │   ├── aligner.py                # Telemetry temporal alignment and resampling
-│   │   ├── physics.py                # Bremsstrahlung temperature & GOES flux solver
-│   │   └── processor.py              # Dead-time correction, despiking, and quiet-Sun estimation
-│   └── storage/
-│       └── db.py                     # SQLite interface with WAL concurrency
-└── tests/
-    ├── test_forecasting.py           # ML forecasting tests (features, rotation-binning)
-    ├── test_nowcasting.py             # Flare classification & catalogue merger tests
-    ├── test_observability.py          # Structured logging & Prometheus formatter tests
-    ├── test_physics.py                # Bremsstrahlung physics & GOES converter tests
-    └── test_preprocessing.py          # Saturation, despiking, and alignment tests
-```
+The project contains the following files and directories:
 
-### Process Separation:
-* **Ingestion Daemon (`src/pipeline_daemon.py`)**: Runs continuously at 1 Hz. It polls telemetry, applies dead-time corrections, filters cosmic rays, runs the thermal bremsstrahlung physics solver, commits the aligned state vector to the SQLite WAL database, and POSTs the payload to the gateway server.
-* **Gateway Server (`src/dashboard/server.py`)**: A FastAPI server that ingests daemon payloads, triggers real-time nowcasts/forecasts, manages WebSocket client streams, and handles REST queries.
+* `config.json`: Central configuration parameters for the pipeline, ingestion, nowcasting, forecasting, and dashboard.
+* `context.md`: Context and scientific domain background.
+* `README.md`: This file.
+* `mlops/`
+  * `feature_store/`
+    * `definitions.py`: Feature engineering schema definitions.
+  * `monitoring/`
+    * `drift_detector.py`: Kolmogorov-Smirnov statistical drift and concept drift monitoring.
+* `models/latest/`
+  * `metadata.json`: Registered forecasting model metadata and performance metrics.
+* `src/`
+  * `config.py`: Central configuration loader.
+  * `logging_config.py`: Structured JSON log formatter.
+  * `pipeline_daemon.py`: High-cadence ingestion daemon managing alignment and feature ingestion.
+  * `alerting/`
+    * `router.py`: Outbound webhook alert routing.
+  * `dashboard/`
+    * `server.py`: FastAPI server hosting the REST endpoints and WebSockets interface.
+    * `static/`: Frontend dashboard assets (index.html, app.js, style.css).
+  * `forecasting/`
+    * `features.py`: Feature engineering pipeline.
+    * `model.py`: PyTorch LSTM and tabular model training and evaluation.
+  * `ingestion/`
+    * `contracts.py`: Telemetry data schema validation models.
+    * `fits_parser.py`: Telemetry parser.
+    * `interfaces.py`: Telemetry reader interfaces.
+    * `simulator.py`: Ingestion simulator representing telemetry streams.
+  * `nowcasting/`
+    * `detector.py`: Nowcast flare classification and catalogue merging.
+  * `preprocessing/`
+    * `aligner.py`: Telemetry temporal alignment and resampling.
+    * `physics.py`: Bremsstrahlung temperature and GOES flux solver.
+    * `processor.py`: Dead-time correction, despiking, and quiet-Sun estimation.
+  * `storage/`
+    * `db.py`: SQLite database layer with Write-Ahead Logging.
+* `tests/`
+  * `test_forecasting.py`: Forecasting and feature engineering tests.
+  * `test_nowcasting.py`: Flare cataloging and nowcast detection tests.
+  * `test_observability.py`: Logging and metrics export tests.
+  * `test_physics.py`: Bremsstrahlung solver and GOES converter tests.
+  * `test_preprocessing.py`: Dead-time correction and alignment tests.
 
 ---
 
-## 2. Getting Started & Installation
+## 2. Core Features and Scientific Methods
 
-### Prerequisites
-* Python 3.10 or higher
-* Pip or Virtualenv
+### 2.1 Dual-Band Thermal Bremsstrahlung Solver
+The pipeline utilizes soft X-ray observations from the Solar Low Energy X-ray Spectrometer (SoLEXS) on Aditya-L1. Using the low-band (3 to 10 keV) and high-band (10 to 25 keV) fluxes, the physics preprocessor solves for coronal plasma temperature ($T$ in MK) using a numeric binary search.
 
-### Install Dependencies
-Create a virtual environment and install the required libraries:
+The flux ratio is defined as:
+$$ratio = \frac{\int_{10}^{25} \exp(-E/T) dE}{\int_{3}^{10} \exp(-E/T) dE} = \frac{\exp(-10/T) - \exp(-25/T)}{\exp(-3/T) - \exp(-10/T)}$$
+
+Once the temperature $T$ is solved, the system calculates the Emission Measure (EM) and converts it into a calibrated GOES 1-8 Å equivalent flux (in W/m²). This equivalent flux serves as the basis for nowcasting classification.
+
+### 2.2 12-Channel Feature Store
+The feature store extracts twelve rolling physical features from the aligned telemetry streams to feed the forecasting engine:
+* `solexs_flux_adj` and `hel1os_flux_adj`: Background-subtracted fluxes.
+* `solexs_diff_10`, `solexs_diff_60`, `solexs_diff_300`: Temporal derivatives capturing rate of flux changes.
+* `hel1os_int_300`, `hel1os_int_600`, `hel1os_int_1800`: Cumulative hard X-ray energy depositions.
+* `hel1os_vol_60`: Fluctuation volatility capturing high-frequency variability.
+* `hardness_ratio_adj`: Ratio of high-to-low energy spectra indicating spectral hardening.
+* `ndi`: Neupert Deviation Index measuring physical deviations from the Neupert relationship.
+
+### 2.3 Ensemble Forecasting Model
+The forecasting engine leverages a blended model of a PyTorch LSTM network (operating on a 300-second sequence of the 12-dimensional features) and a tabular model (XGBoost or RandomForest).
+* **Calibration**: Output probabilities are calibrated using Platt sigmoid scaling to guarantee reliable probability scores.
+* **Metadata**: Evaluating metrics are registered in `models/latest/metadata.json`, listing the Area Under the ROC Curve (AUC-ROC), True Positive Rate (TPR), False Alarm Rate (FAR), and Warning Lead Time.
+
+### 2.4 MLOps Distribution Drift Monitor
+The MLOps component runs statistical checks on incoming telemetry:
+* **Feature Drift**: Employs Kolmogorov-Smirnov (KS) tests comparing the sliding window distribution of incoming features against the baseline training distribution. If statistical deviations exceed the significance level, a feature drift alert is raised.
+* **Concept Drift**: Monitors model forecasting metrics over time. If the True Skill Statistic (TSS) degrades below the designated threshold, a concept drift alert is triggered.
+
+### 2.5 Historical Replay and Warning Lead Time
+The gateway server includes a fast-forward historical replay mode. The system streams recorded data sequences and computes the warning lead time. The lead time is the time difference between when the model's warning threshold is crossed and when the peak flux of the detected flare is reached. 
+
+During replay, the frontend plots a dashed cyan overlay visualizing the HXR precursor integral (Neupert effect) as it accumulates before the soft X-ray thermal peak.
+
+### 2.6 Interactive Web Dashboard
+The web dashboard is an interactive frontend displaying:
+* **Live Telemetry Charts**: Real-time plots of SoLEXS and HEL1OS fluxes, including the Neupert precursor overlay.
+* **GOES Flare Class Tracker**: Visual feedback of the current flare magnitude (A, B, C, M, or X class).
+* **Warning Lead Time Card**: Live tracking of the prediction lead time during flare events.
+* **Data Drift Status Widget**: Highlighting the real-time statistical health of the ingestion pipeline.
+* **Causal Simulation Panel**: Interactive sliders enabling users to manually inject custom fluxes and observe how the ML ensemble reacts to simulated solar events.
+
+---
+
+## 3. Getting Started
+
+### 3.1 Installation
+Create a virtual environment and install the required dependencies:
 ```bash
 python -m venv venv
 # On Windows
 .\venv\Scripts\activate
-# On macOS/Linux
+# On macOS or Linux
 source venv/bin/activate
 
 pip install fastapi uvicorn torch xgboost scikit-learn numpy pandas scipy pytest
 ```
 
----
+### 3.2 Running the Application
 
-## 3. Running the Pipeline
+To run the complete pipeline locally, you will need two separate terminal sessions:
 
-To run the pipeline locally, you will need two terminal sessions:
-
-### Step 1: Start the API Gateway & Dashboard Server
-Run the FastAPI application. This serves the REST endpoints, receives telemetry POSTs, and hosts the WebSocket dashboard.
+#### Step 1: Start the API Gateway and Web Server
+This server handles client connections, processes incoming telemetry, and serves the dashboard:
 ```bash
 python -m src.dashboard.server
 ```
-* The API will be available at `http://localhost:8000`
-* The interactive web dashboard can be accessed at `http://localhost:8000/static/index.html`
+The API is available at `http://localhost:8001`.
+The interactive dashboard can be accessed directly at `http://localhost:8001/static/index.html`.
 
-### Step 2: Start the Ingestion Daemon
-Run the daemon process which simulates real-time Aditya-L1 telemetry ingestion, processes physics solvers, and streams telemetry.
+#### Step 2: Start the Ingestion Daemon
+The daemon simulates Aditya-L1 telemetry streams at 1 Hz, aligns data streams, runs the physics solver, checks for data drift, and posts the results to the API gateway:
 ```bash
 python -m src.pipeline_daemon
 ```
 
+#### Step 3 (Optional): Trigger Historical Replay
+To test the forecasting lead times and view the Neupert precursor integration, you can initiate a historical replay using the dashboard interface or by sending a POST request to `/api/replay/start` with a target file path.
+
 ---
 
-## 4. Running the Test Suite
+## 4. API Reference and Observability
 
-A complete test suite is provided to verify physics solvers, pre-processing filters, feature engineering, and MLOps metrics:
+### REST Endpoints
+* `GET /health`: Checks database connectivity and ensures the daemon has reported a heartbeat within the last 10 seconds.
+* `GET /metrics`: Exports Prometheus format metrics including database write latency, ingestion lag, active connections, and event counts.
+* `POST /api/telemetry/submit`: Ingests new telemetry state vectors.
+* `GET /api/flares`: Retrieves logged historical flare events.
+* `GET /api/forecast/latest`: Returns the most recent forecasting probability and calibration state.
+* `POST /api/replay/start`: Initiates a fast-forward historical replay session.
+* `POST /api/replay/stop`: Aborts the active replay session.
+
+### WebSockets
+* `WS /ws/telemetry`: Streams 1 Hz real-time telemetry, nowcast status, forecasting metrics, and drift flags to connected clients.
+
+---
+
+## 5. Running the Test Suite
+
+Run the full automated test suite to verify the logic and physics solvers:
 ```bash
 pytest -v
 ```
-
-The test suite covers:
-* **Physics (`tests/test_physics.py`)**: Validates the numerical bremsstrahlung solver and GOES-flux integration.
-* **Pre-processing (`tests/test_preprocessing.py`)**: Asserts dead-time correction limits and running median background filters.
-* **Nowcasting (`tests/test_nowcasting.py`)**: Verifies multi-channel flare catalogue merging.
-* **Forecasting (`tests/test_forecasting.py`)**: Evaluates feature causality and Carrington rotation validation splits.
-* **Observability (`tests/test_observability.py`)**: Verifies Prometheus metric formats and JSON log serialization.
-
----
-
-## 5. System Architecture & Methodology
-
-### 5.1 Dual-Band Thermal Bremsstrahlung Solver (SoLEXS SXR)
-Using the low-band (3-10 keV) and high-band (10-25 keV) fluxes, the physics preprocessor solves for coronal plasma temperature $T$ (in MK) using numerical binary search:
-$$\text{ratio} = \frac{\int_{10}^{25} \exp(-E/T) dE}{\int_{3}^{10} \exp(-E/T) dE} = \frac{\exp(-10/T) - \exp(-25/T)}{\exp(-3/T) - \exp(-10/T)}$$
-The solved $T$ is used to back-calculate Emission Measure (EM) and convert it into a standard calibrated GOES 1-8 Å equivalent flux (in W/m²).
-
-### 5.2 12-Channel Feature Store
-Every second, the forecasting pipeline extracts 12 physical features from the aligned telemetry stream, including:
-* **`solexs_flux_adj` & `hel1os_flux_adj`**: Background-subtracted fluxes.
-* **`solexs_diff_10`, `solexs_diff_60`, `solexs_diff_300`**: Telemetry derivative trends.
-* **`hel1os_int_300`, `hel1os_int_600`, `hel1os_int_1800`**: Cumulative hard X-ray non-thermal energy deposition.
-* **`hel1os_vol_60`**: Precursor fluctuation volatility.
-* **`hardness_ratio_adj`**: High-to-low energy spectrum hardness.
-* **`ndi`**: Neupert Deviation Index.
-
-### 5.3 Forecast Blending Ensemble
-* **Architecture**: A 50/50 weighted blend of a PyTorch LSTM sequence model (processed over a 300-second sliding history of 12-dimensional features) and an XGBoost/RandomForest tabular classifier.
-* **Calibration**: Output probabilities are calibrated using Platt sigmoid scaling on out-of-fold Carrington rotations.
-* **Model Metadata**: Registered under `models/latest/metadata.json` containing evaluated validation metrics (e.g. AUC-ROC, TPR, FAR, and Warning Lead Time).
-
----
-
-## 6. API Endpoints & Observability
-
-### REST Endpoints
-* **`GET /health`**: Verifies SQLite DB connectivity and checks that the ingestion daemon heartbeat occurred within the last 10 seconds.
-* **`GET /metrics`**: Exports real-time system performance counters, DB latency gauges, and ingestion lag in Prometheus text format.
-* **`POST /api/telemetry`**: Ingests new telemetry state vectors (called by the pipeline daemon).
-* **`GET /api/flares`**: Retrieves historical flare catalog items logged in the database.
-* **`GET /api/forecast/latest`**: Returns the latest probabilistic warning forecast.
-
-### WebSockets
-* **`WS /ws/telemetry`**: Publishes a 1 Hz real-time stream of aligned telemetry, current nowcasting status, and forecast probability to all connected web dashboards.
+The test coverage includes:
+* `tests/test_physics.py`: Asserts numerical correctness of the Bremsstrahlung solver and GOES conversions.
+* `tests/test_preprocessing.py`: Validates noise filtering, despiking, and temporal alignment.
+* `tests/test_nowcasting.py`: Verifies flare candidate detection and catalogue merging.
+* `tests/test_forecasting.py`: Checks LSTM and XGBoost models, and rotation-based splits.
+* `tests/test_observability.py`: Ensures Prometheus exporter formatting and structured logging configurations.

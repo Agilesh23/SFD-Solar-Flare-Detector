@@ -23,6 +23,7 @@ from src.forecasting.features import FeatureExtractor
 from src.forecasting.model import SolarFlareForecaster
 from src.alerting.router import AlertRouter
 from src.storage.db import SolarFlareDatabase, LiveStateCache
+from mlops.monitoring.drift_detector import SolarDriftDetector
 
 # Configure structured JSON logging for daemon
 configure_structured_logging(logging.INFO)
@@ -45,6 +46,9 @@ class SolarPipelineDaemon:
         # Alert Router setup
         self.alert_router = AlertRouter()
         self.alert_router.register_handler(self._submit_alert_to_server)
+        
+        # Drift Detector setup
+        self.drift_detector = SolarDriftDetector()
         
         # Ingestion API endpoints
         self.server_port = self.config.dashboard.get("port", 8000)
@@ -191,6 +195,25 @@ class SolarPipelineDaemon:
                     self.db.write_aligned_state(aligned)
                     self.state_cache.push(aligned)
                     
+                    # Drift detection
+                    drift_detected = False
+                    drift_p_value = 1.0
+                    window_df = self.state_cache.get_sliding_window_df(7200)
+                    if len(window_df) >= 600:
+                        baseline_flux = window_df["solexs_flux"].iloc[:300].values
+                        current_flux = window_df["solexs_flux"].iloc[-300:].values
+                        try:
+                            drift_detected, drift_p_value = self.drift_detector.detect_feature_drift(baseline_flux, current_flux)
+                        except Exception as de:
+                            logger.error(f"Error executing drift detection: {str(de)}")
+                            
+                    if drift_detected:
+                        self.alert_router.dispatch_alert(
+                            alert_type="DISTRIBUTION_DRIFT",
+                            severity="yellow",
+                            details={"p_value": drift_p_value, "timestamp": ts.isoformat()}
+                        )
+                    
                     # Nowcasting evaluation
                     self.nowcaster.compute_neupert_index(aligned.hel1os_flux, aligned.hel1os_bg, dt=1.0)
                     event_summary, nowcast_triggered = self.nowcaster.process_data_point(aligned.to_dict())
@@ -223,7 +246,6 @@ class SolarPipelineDaemon:
                         )
                     
                     # Forecasting evaluation
-                    window_df = self.state_cache.get_sliding_window_df(7200)
                     if len(window_df) >= 300:
                         feats_df = self.extractor.compute_features(window_df)
                         latest_features = feats_df.iloc[[-1]]
@@ -258,7 +280,10 @@ class SolarPipelineDaemon:
                         "forecast_prob": prob,
                         "system_status": aligned.system_status,
                         "temperature_mk": float(slx_row.get("solexs_temp", 2.0)),
-                        "emission_measure": float(slx_row.get("solexs_em", 1e48))
+                        "emission_measure": float(slx_row.get("solexs_em", 1e48)),
+                        "goes_class": self.nowcaster.get_goes_class(aligned.solexs_flux),
+                        "drift_detected": bool(drift_detected),
+                        "drift_p_value": float(drift_p_value)
                     }
                     self._submit_telemetry_to_server(ws_payload)
 
