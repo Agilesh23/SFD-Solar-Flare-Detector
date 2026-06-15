@@ -1,8 +1,8 @@
-# SFD v2 — Solar Flare Detector
+# SFD v2 - Solar Flare Detector
 
 An end-to-end automated space weather processing pipeline designed to ingest, align, nowcast, and forecast solar flares using dual-instrument telemetry from ISRO's Aditya-L1 satellite:
-* **SoLEXS** (Solar Low Energy X-ray Spectrometer) - Soft X-rays (SXR, 1–30 keV) measuring thermal plasma parameters.
-* **HEL1OS** (High Energy L1 Orbiting X-ray Spectrometer) - Hard X-rays (HXR, 30–150 keV) capturing non-thermal impulsive electron acceleration.
+* **SoLEXS** (Solar Low Energy X-ray Spectrometer) - Soft X-rays (SXR, 1-30 keV) measuring thermal plasma parameters.
+* **HEL1OS** (High Energy L1 Orbiting X-ray Spectrometer) - Hard X-rays (HXR, 30-150 keV) capturing non-thermal impulsive electron acceleration.
 
 The pipeline comprises a high-cadence 1 Hz ingestion daemon, a SQLite storage backend with Write-Ahead Logging (WAL), an ensemble ML forecasting model, a real-time nowcasting engine, and a FastAPI Gateway with a WebSocket-based live dashboard.
 
@@ -121,9 +121,9 @@ The test suite covers:
 ## 5. System Architecture & Methodology
 
 ### 5.1 Dual-Band Thermal Bremsstrahlung Solver (SoLEXS SXR)
-Using the low-band (3–10 keV) and high-band (10–25 keV) fluxes, the physics preprocessor solves for coronal plasma temperature $T$ (in MK) using numerical binary search:
+Using the low-band (3-10 keV) and high-band (10-25 keV) fluxes, the physics preprocessor solves for coronal plasma temperature $T$ (in MK) using numerical binary search:
 $$\text{ratio} = \frac{\int_{10}^{25} \exp(-E/T) dE}{\int_{3}^{10} \exp(-E/T) dE} = \frac{\exp(-10/T) - \exp(-25/T)}{\exp(-3/T) - \exp(-10/T)}$$
-The solved $T$ is used to back-calculate Emission Measure (EM) and convert it into a standard calibrated GOES 1–8 Å equivalent flux (in W/m²).
+The solved $T$ is used to back-calculate Emission Measure (EM) and convert it into a standard calibrated GOES 1-8 Å equivalent flux (in W/m²).
 
 ### 5.2 12-Channel Feature Store
 Every second, the forecasting pipeline extracts 12 physical features from the aligned telemetry stream, including:
