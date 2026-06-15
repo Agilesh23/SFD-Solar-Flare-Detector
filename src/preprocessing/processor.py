@@ -75,7 +75,7 @@ class TelemetryProcessor:
         ]
         for col in columns_to_interpolate:
             if col in out_df.columns:
-                out_df[col] = out_df[col].interpolate(method="linear", limit=10)
+                out_df[col] = pd.to_numeric(out_df[col], errors="coerce").interpolate(method="linear", limit=10)
                 
         # 2. Process Soft X-Ray (SXR) data
         has_dual_band = ("solexs_low_measured" in out_df.columns and 

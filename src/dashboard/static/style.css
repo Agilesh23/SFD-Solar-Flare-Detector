@@ -281,6 +281,7 @@ body::before {
 
 .bg-orange { background-color: var(--color-sxr); }
 .bg-blue { background-color: var(--color-hxr); }
+.bg-yellow { background-color: var(--color-forecast, #fbbf24); }
 
 .chart-legend {
     display: flex;
@@ -483,3 +484,135 @@ body::before {
         display: none !important;
     }
 }
+
+/* Replay Button Styling */
+.replay-btn {
+    background: linear-gradient(135deg, var(--color-sxr) 0%, #f97316 100%);
+    border: none;
+    color: white;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 4px 15px rgba(251, 146, 60, 0.3);
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+.replay-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 20px rgba(251, 146, 60, 0.4);
+}
+.replay-btn:active {
+    transform: translateY(1px);
+}
+.btn-icon {
+    width: 14px;
+    height: 14px;
+}
+
+/* Replay and Training Banner overlays */
+.replay-banner, .training-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 12px 24px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    margin-bottom: 12px;
+}
+
+.replay-banner {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+    border-color: rgba(239, 68, 68, 0.3);
+    animation: alertBorderPulse 2s infinite;
+}
+
+.training-banner {
+    background: rgba(251, 191, 36, 0.15);
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.3);
+}
+
+.pulsing-circle {
+    width: 10px;
+    height: 10px;
+    background-color: var(--color-danger);
+    border-radius: 50%;
+    box-shadow: 0 0 10px var(--color-danger);
+    animation: alertPulse 1.2s infinite;
+}
+
+.animated-cpu {
+    animation: spinCpu 3s linear infinite;
+    color: var(--color-forecast);
+}
+
+@keyframes spinCpu {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+@keyframes alertPulse {
+    0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+    70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+@keyframes alertBorderPulse {
+    0% { border-color: rgba(239, 68, 68, 0.3); }
+    50% { border-color: rgba(239, 68, 68, 0.8); }
+    100% { border-color: rgba(239, 68, 68, 0.3); }
+}
+
+/* Slider Custom Styling */
+.slider {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.1);
+    outline: none;
+    margin-top: 4px;
+    margin-bottom: 8px;
+    transition: background 0.3s;
+}
+
+.slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--color-forecast);
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+    transition: transform 0.1s;
+}
+
+.slider::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+}
+
+/* Goes Badge specific classes */
+.goes-badge {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 11px;
+}
+.goes-badge.class-X { background: rgba(239, 68, 68, 0.25); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); }
+.goes-badge.class-M { background: rgba(249, 115, 22, 0.25); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.5); }
+.goes-badge.class-C { background: rgba(251, 191, 36, 0.25); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.5); }
+.goes-badge.class-B { background: rgba(56, 189, 248, 0.25); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); }
+.goes-badge.class-A { background: rgba(148, 163, 184, 0.25); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.5); }

@@ -4,6 +4,11 @@ let forecastChart;
 let ws;
 const maxLivePoints = 300; // 5 minutes at 1 Hz
 
+// State variables
+let isReplayActive = false;
+let isModelTrained = false;
+let xgboostAvailable = false;
+
 // Element bindings
 const systemStatusDot = document.getElementById("system-status-dot");
 const systemStatusText = document.getElementById("system-status-text");
@@ -14,6 +19,20 @@ const currentProbText = document.getElementById("current-prob-text");
 const alertsList = document.getElementById("alerts-list");
 const alertCountBadge = document.getElementById("alert-count-badge");
 const catalogBody = document.getElementById("catalog-body");
+
+// New dynamic elements
+const goesClassVal = document.getElementById("goes-class-val");
+const driftStatusDot = document.getElementById("drift-status-dot");
+const driftStatusText = document.getElementById("drift-status-text");
+const replayBtn = document.getElementById("replay-btn");
+const replayBanner = document.getElementById("replay-banner");
+const trainingBanner = document.getElementById("training-banner");
+const solexsMultSlider = document.getElementById("solexs-mult-slider");
+const solexsMultVal = document.getElementById("solexs-mult-val");
+const hel1osMultSlider = document.getElementById("hel1os-mult-slider");
+const hel1osMultVal = document.getElementById("hel1os-mult-val");
+const whatifProbText = document.getElementById("whatif-prob-text");
+const leadTimeVal = document.getElementById("lead-time-val");
 
 // Initialize Lucide vector icons
 function initIcons() {
@@ -119,6 +138,16 @@ function initCharts() {
                     pointRadius: 0,
                     fill: true,
                     tension: 0.2
+                },
+                {
+                    label: "HXR Neupert Precursor",
+                    data: [],
+                    borderColor: "#38bdf8",
+                    borderWidth: 1.5,
+                    borderDash: [5, 4],
+                    pointRadius: 0,
+                    fill: false,
+                    tension: 0.2
                 }
             ]
         },
@@ -191,12 +220,12 @@ async function loadFlareCatalog() {
             data.forEach(flare => {
                 const dateStr = new Date(flare.peak_time).toLocaleString();
                 const cls = flare.flare_class || "C1.0";
-                const badgeClass = cls.startsWith("X") ? "class-X" : (cls.startsWith("M") ? "class-M" : (cls.startsWith("C") ? "class-C" : "class-B"));
+                const badgeClass = cls.startsWith("X") ? "goes-badge class-X" : (cls.startsWith("M") ? "goes-badge class-M" : (cls.startsWith("C") ? "goes-badge class-C" : (cls.startsWith("B") ? "goes-badge class-B" : "goes-badge class-A")));
                 
                 const tr = document.createElement("tr");
                 tr.innerHTML = `
                     <td>${dateStr}</td>
-                    <td><span class="class-badge ${badgeClass}">${cls}</span></td>
+                    <td><span class="${badgeClass}">${cls}</span></td>
                     <td class="font-value">${flare.peak_flux.toExponential(2)}</td>
                     <td>${(flare.confidence * 100).toFixed(0)}%</td>
                 `;
@@ -226,6 +255,76 @@ async function loadAlerts() {
     }
 }
 
+// Fetch and monitor forecasting model status
+async function checkModelStatus() {
+    try {
+        const response = await fetch("/api/model/status");
+        const status = await response.json();
+        isModelTrained = status.trained;
+        xgboostAvailable = status.xgboost_available;
+        
+        if (!isModelTrained) {
+            trainingBanner.style.display = "flex";
+            currentProbText.innerText = "TRAINING...";
+        } else {
+            trainingBanner.style.display = "none";
+        }
+    } catch (e) {
+        console.error("Failed to retrieve model status:", e);
+    }
+}
+
+function startModelStatusPolling() {
+    checkModelStatus();
+    const interval = setInterval(async () => {
+        await checkModelStatus();
+        if (isModelTrained) {
+            clearInterval(interval);
+            updateWhatIfForecast(); // run initial what-if now that model is ready
+        }
+    }, 3000);
+}
+
+// Debounced What-if implementation
+let whatifTimeout;
+function debouncedWhatIf() {
+    solexsMultVal.innerText = `${parseFloat(solexsMultSlider.value).toFixed(1)}x`;
+    hel1osMultVal.innerText = `${parseFloat(hel1osMultSlider.value).toFixed(1)}x`;
+    clearTimeout(whatifTimeout);
+    whatifTimeout = setTimeout(updateWhatIfForecast, 150);
+}
+
+async function updateWhatIfForecast() {
+    const sxrMult = parseFloat(solexsMultSlider.value);
+    const hxrMult = parseFloat(hel1osMultSlider.value);
+    
+    try {
+        const response = await fetch(`/api/forecast/whatif?solexs_mult=${sxrMult}&hel1os_mult=${hxrMult}`);
+        const result = await response.json();
+        
+        if (result.error) {
+            whatifProbText.innerText = "N/A";
+            return;
+        }
+        
+        let prob = result.whatif_prob || 0.0;
+        // Cap forecast probability at 95%
+        if (prob > 0.95) {
+            prob = 0.95;
+        }
+        
+        if (!isModelTrained) {
+            whatifProbText.innerText = "TRAINING...";
+        } else if (!xgboostAvailable) {
+            whatifProbText.innerText = "UNCALIBRATED";
+        } else {
+            whatifProbText.innerText = `${(prob * 100).toFixed(1)}%`;
+        }
+    } catch (e) {
+        console.error("Failed to run what-if causal inference:", e);
+    }
+}
+
 // Core WebSocket Handler for real-time broadcasts
 function connectWebSocket() {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -240,7 +339,6 @@ function connectWebSocket() {
     ws.onclose = () => {
         connStatusDot.className = "status-dot orange-glow";
         connStatusText.innerText = "DISCONNECTED";
-        // Auto-reconnect after 3 seconds
         setTimeout(connectWebSocket, 3000);
     };
     
@@ -251,6 +349,11 @@ function connectWebSocket() {
         
         if (payload.type === "telemetry") {
             const data = payload.data;
+            
+            // Ignore live telemetry during active historical replay
+            if (isReplayActive && !data.is_replay) {
+                return;
+            }
             
             // 1. Calculate and update latency display
             const sentTime = new Date(data.timestamp);
@@ -268,16 +371,45 @@ function connectWebSocket() {
                 systemStatusDot.className = "status-dot red-glow";
             }
             
-            // 3. Update forecast text
-            const prob = data.forecast_prob || 0.0;
-            currentProbText.innerText = `${(prob * 100).toFixed(1)}%`;
+            // 3. Update GOES class widget in header
+            if (goesClassVal && data.goes_class) {
+                goesClassVal.innerText = data.goes_class;
+                const letter = data.goes_class.charAt(0);
+                goesClassVal.className = `goes-badge class-${letter}`;
+            }
             
-            // 4. Push point onto lightcurve chart
+            // 4. Update Data Drift widget in header
+            if (driftStatusText && driftStatusDot) {
+                if (data.drift_detected) {
+                    driftStatusText.innerText = "DRIFT DETECTED";
+                    driftStatusText.style.color = "var(--color-warning)";
+                    driftStatusDot.className = "status-dot orange-glow";
+                } else {
+                    driftStatusText.innerText = "STABLE";
+                    driftStatusText.style.color = "var(--color-success)";
+                    driftStatusDot.className = "status-dot green-glow";
+                }
+            }
+            
+            // 5. Update forecast text with cap and calibration checks
+            let prob = data.forecast_prob || 0.0;
+            if (prob > 0.95) {
+                prob = 0.95;
+            }
+            
+            if (!isModelTrained) {
+                currentProbText.innerText = "TRAINING...";
+            } else if (!xgboostAvailable) {
+                currentProbText.innerText = "UNCALIBRATED";
+            } else {
+                currentProbText.innerText = `${(prob * 100).toFixed(1)}%`;
+            }
+            
+            // 6. Push point onto lightcurve chart
             fluxChart.data.labels.push(timeStr);
             fluxChart.data.datasets[0].data.push(data.solexs_flux);
             fluxChart.data.datasets[1].data.push(data.hel1os_flux);
             
-            // Shift lists if length exceeds max points
             if (fluxChart.data.labels.length > maxLivePoints) {
                 fluxChart.data.labels.shift();
                 fluxChart.data.datasets[0].data.shift();
@@ -285,12 +417,14 @@ function connectWebSocket() {
             }
             fluxChart.update();
 
-            // 5. Push point onto forecast chart
+            // 7. Push point onto forecast chart (+ HXR Neupert precursor overlay)
             forecastChart.data.labels.push(timeStr);
             forecastChart.data.datasets[0].data.push(prob);
+            forecastChart.data.datasets[1].data.push(data.neupert ?? null);
             if (forecastChart.data.labels.length > maxLivePoints) {
                 forecastChart.data.labels.shift();
                 forecastChart.data.datasets[0].data.shift();
+                forecastChart.data.datasets[1].data.shift();
             }
             forecastChart.update();
             
@@ -298,22 +432,54 @@ function connectWebSocket() {
             const alert = payload.data;
             addAlertToUI(alert);
             
-            // Re-fetch catalog when a new flare is completed
             if (alert.alert_type === "FLARE_COMPLETED") {
                 loadFlareCatalog();
+            }
+        } else if (payload.type === "replay_status") {
+            const active = payload.data.active;
+            isReplayActive = active;
+            if (active) {
+                replayBanner.style.display = "flex";
+                replayBtn.disabled = true;
+                replayBtn.innerText = "REPLAY IN PROGRESS";
+                // Clear charts for fresh replay plotting
+                fluxChart.data.labels = [];
+                fluxChart.data.datasets[0].data = [];
+                fluxChart.data.datasets[1].data = [];
+                forecastChart.data.labels = [];
+                forecastChart.data.datasets[0].data = [];
+                forecastChart.data.datasets[1].data = [];
+                fluxChart.update();
+                forecastChart.update();
+                if (leadTimeVal) {
+                    leadTimeVal.innerText = "MEASURING...";
+                    leadTimeVal.style.color = "var(--text-secondary)";
+                }
+            } else {
+                replayBanner.style.display = "none";
+                replayBtn.disabled = false;
+                replayBtn.innerHTML = `<i data-lucide="play" class="btn-icon"></i> REPLAY HISTORICAL FLARE`;
+                initIcons();
+                loadHistoricalData();
+            }
+        } else if (payload.type === "replay_summary") {
+            const s = payload.data;
+            if (leadTimeVal) {
+                const mins = (s.lead_time_seconds || 0) / 60.0;
+                leadTimeVal.innerText = `${mins.toFixed(1)} min`;
+                leadTimeVal.style.color = mins > 0 ? "var(--color-success)" : "var(--text-secondary)";
+                leadTimeVal.title = `HXR precursor warning issued ${mins.toFixed(1)} min before the ${s.peak_class} SXR peak`;
             }
         }
     };
 }
 
 function addAlertToUI(alert) {
-    // Check and remove empty state message if present
     const emptyMsg = alertsList.querySelector(".empty-state");
     if (emptyMsg) {
         emptyMsg.remove();
     }
     
-    // Read count badge
     let count = parseInt(alertCountBadge.innerText) || 0;
     count += 1;
     alertCountBadge.innerText = `${count} ACTIVE`;
@@ -331,6 +497,8 @@ function addAlertToUI(alert) {
         desc = `Active solar flare detected (GOES ${alert.details.class}). SXR current flux: ${alert.details.solexs_flux.toExponential(2)} W/m².`;
     } else if (alert.alert_type.includes("FORECAST")) {
         desc = `Imminent flare hazard warning! Probabilistic early warning model indicates ${(alert.details.probability * 100).toFixed(0)}% chance of flare class >= C in next 30 mins.`;
+    } else if (alert.alert_type === "DISTRIBUTION_DRIFT") {
+        desc = `Feature telemetry distribution drift flagged! KS test p-value: ${alert.details.p_value.toExponential(4)}. Calibration coefficients re-verifying.`;
     } else {
         desc = JSON.stringify(alert.details);
     }
@@ -343,7 +511,6 @@ function addAlertToUI(alert) {
         <p class="alert-desc">${desc}</p>
     `;
     
-    // Add to top of list
     alertsList.insertBefore(div, alertsList.firstChild);
 }
 
@@ -354,5 +521,37 @@ window.addEventListener("DOMContentLoaded", () => {
     loadHistoricalData();
     loadFlareCatalog();
     loadAlerts();
+    startModelStatusPolling();
     connectWebSocket();
+    
+    // Sliders setup
+    if (solexsMultSlider) {
+        solexsMultSlider.addEventListener("input", debouncedWhatIf);
+    }
+    if (hel1osMultSlider) {
+        hel1osMultSlider.addEventListener("input", debouncedWhatIf);
+    }
+    
+    // Replay button setup
+    if (replayBtn) {
+        replayBtn.addEventListener("click", async () => {
+            try {
+                replayBtn.disabled = true;
+                replayBtn.innerText = "REPLAYING...";
+                const response = await fetch("/api/replay/start", { method: "POST" });
+                const result = await response.json();
+                if (result.status === "ERROR") {
+                    alert(result.message);
+                    replayBtn.disabled = false;
+                    replayBtn.innerHTML = `<i data-lucide="play" class="btn-icon"></i> REPLAY HISTORICAL FLARE`;
+                    initIcons();
+                }
+            } catch (e) {
+                console.error("Failed to start replay:", e);
+                replayBtn.disabled = false;
+                replayBtn.innerHTML = `<i data-lucide="play" class="btn-icon"></i> REPLAY HISTORICAL FLARE`;
+                initIcons();
+            }
+        });
+    }
 });

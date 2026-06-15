@@ -12,17 +12,18 @@ This project builds an end-to-end algorithmic pipeline that ingests combined sof
 
 ### Aditya-L1
 
-Aditya-L1 is ISRO's first dedicated solar observation mission, positioned at the Sun-Earth Lagrange Point L1 (~1.5 million km from Earth). This vantage point provides an uninterrupted view of the Sun, enabling continuous monitoring without eclipses or occultations.
+Launched on **September 2, 2023**, Aditya-L1 is ISRO's first dedicated solar observation mission, positioned at the Sun-Earth Lagrange Point L1 (~1.5 million km from Earth). This vantage point provides an uninterrupted view of the Sun, enabling continuous monitoring without eclipses or occultations.
 
 ### Instruments Used
 
 | Instrument | Full Name | Band | Role |
 |---|---|---|---|
-| **SoLEXS** | Solar Low Energy X-ray Spectrometer | Soft X-rays (1–30 keV) | Captures the thermal emission profile of flares; soft X-ray flux is the standard basis for flare classification (A, B, C, M, X). |
+| **SoLEXS** | Solar Low Energy X-ray Spectrometer | Soft X-rays (1–30 KB / keV) | Captures the thermal emission profile of flares; soft X-ray flux is the standard basis for flare classification (A, B, C, M, X). |
 | **HEL1OS** | High Energy L1 Orbiting X-ray Spectrometer | Hard X-rays (30–150 keV) | Captures non-thermal, impulsive emission produced by accelerated electrons; hard X-ray bursts typically precede the soft X-ray peak, offering early-warning signatures. |
 
 ### Why Both Bands Matter
 
+- **Dual-Instrument Advantage:** Capturing both bands allows the nowcasting system to compute real-time plasma temperatures and emission measures (using soft X-rays), while allowing the forecasting model to capture early precursor hard X-ray spikes (which often occur minutes before the thermal peak).
 - **Soft X-rays** define the flare's thermal evolution and its official GOES-style classification.
 - **Hard X-rays** reveal the impulsive phase — the initial energy release — which often begins minutes before the soft X-ray peak.
 - Combining both channels gives a more complete physical picture and a stronger basis for both detection and prediction.
@@ -121,6 +122,7 @@ Aditya-L1 is ISRO's first dedicated solar observation mission, positioned at the
 - **Soft X-rays:** Lower-energy X-ray photons (roughly 1–30 keV for SoLEXS) dominated by thermal bremsstrahlung from hot flare plasma.
 - **Hard X-rays:** Higher-energy X-ray photons (roughly 30–150 keV for HEL1OS) produced by non-thermal processes — accelerated electrons colliding with denser solar material.
 - **Flare Classification:** Standard GOES-based scale — A, B, C, M, X — each differing by a factor of 10 in peak soft X-ray flux (1–8 Å band).
+- **GOES Class X:** The most intense flare category. Magnitude 5.0+ flares can trigger major geomagnetic storms, disabling communication satellites, degrading GPS accuracy, and inducing currents that damage electrical grids.
 - **Lead Time:** The interval between the moment a forecast alert is issued and the observed flare peak time.
 
 ---
