@@ -36,10 +36,10 @@
     "test_split_rotation_count": 2
   },
   "alerting": {
-    "webhook_url": "http://localhost:8000/api/mock_webhook"
+    "webhook_url": "http://localhost:8001/api/mock_webhook"
   },
   "dashboard": {
-    "port": 8000,
+    "port": 8001,
     "points_threshold": 500
   }
 }

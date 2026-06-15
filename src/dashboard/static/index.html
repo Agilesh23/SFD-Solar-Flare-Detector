@@ -28,29 +28,67 @@
                 </div>
             </div>
             
-            <div class="header-widgets">
-                <div class="status-widget">
-                    <span class="widget-label">OBSERVATORY STATUS</span>
-                    <div class="status-indicator">
-                        <span class="status-dot green-glow" id="system-status-dot"></span>
-                        <span class="status-text" id="system-status-text">NOMINAL</span>
-                    </div>
-                </div>
+            <div class="header-actions" style="display: flex; align-items: center; gap: 24px;">
+                <button id="replay-btn" class="replay-btn">
+                    <i data-lucide="play" class="btn-icon"></i> REPLAY HISTORICAL FLARE
+                </button>
                 
-                <div class="status-widget">
-                    <span class="widget-label">LIVE STREAM</span>
-                    <div class="status-indicator">
-                        <span class="status-dot green-glow" id="conn-status-dot"></span>
-                        <span class="status-text" id="conn-status-text">CONNECTED</span>
+                <div class="header-widgets">
+                    <div class="status-widget">
+                        <span class="widget-label">OBSERVATORY STATUS</span>
+                        <div class="status-indicator">
+                            <span class="status-dot green-glow" id="system-status-dot"></span>
+                            <span class="status-text" id="system-status-text">NOMINAL</span>
+                        </div>
                     </div>
-                </div>
 
-                <div class="status-widget hide-mobile">
-                    <span class="widget-label">LATENCY</span>
-                    <span class="status-val" id="latency-val">0.000s</span>
+                    <div class="status-widget">
+                        <span class="widget-label">GOES CLASS</span>
+                        <div class="status-indicator">
+                            <span class="class-badge class-B" id="goes-class-val" style="padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 11px;">A0.0</span>
+                        </div>
+                    </div>
+
+                    <div class="status-widget">
+                        <span class="widget-label">DATA DRIFT</span>
+                        <div class="status-indicator">
+                            <span class="status-dot green-glow" id="drift-status-dot"></span>
+                            <span class="status-text" id="drift-status-text">STABLE</span>
+                        </div>
+                    </div>
+                    
+                    <div class="status-widget">
+                        <span class="widget-label">LIVE STREAM</span>
+                        <div class="status-indicator">
+                            <span class="status-dot green-glow" id="conn-status-dot"></span>
+                            <span class="status-text" id="conn-status-text">CONNECTED</span>
+                        </div>
+                    </div>
+
+                    <div class="status-widget">
+                        <span class="widget-label">WARNING LEAD TIME</span>
+                        <span class="status-val" id="lead-time-val" style="color: var(--text-secondary);">--</span>
+                    </div>
+
+                    <div class="status-widget hide-mobile">
+                        <span class="widget-label">LATENCY</span>
+                        <span class="status-val" id="latency-val">0.000s</span>
+                    </div>
                 </div>
             </div>
         </header>
+
+        <!-- Blinking Replay Active Banner -->
+        <div id="replay-banner" class="replay-banner" style="display: none;">
+            <div class="pulsing-circle"></div>
+            <span>HISTORICAL REPLAY ACTIVE — Streaming June 12 C-Class Solar Flare (20x Fast-Forward)</span>
+        </div>
+
+        <!-- Pulsating Training Progress Banner -->
+        <div id="training-banner" class="training-banner" style="display: none;">
+            <i data-lucide="cpu" class="animated-cpu" style="width: 16px; height: 16px;"></i>
+            <span>FORECAST MODEL TRAINING IN PROGRESS — Generating 24h baseline dataset. Early-warning predictions will start shortly.</span>
+        </div>
 
         <!-- Dashboard Layout Grid -->
         <main class="dashboard-grid">
@@ -80,6 +118,10 @@
                             <i data-lucide="eye" class="card-icon text-yellow"></i>
                             <h2>Flare Forecasting Engine</h2>
                         </div>
+                        <div class="chart-legend">
+                            <span class="legend-item"><span class="legend-color bg-yellow"></span>Flare Probability</span>
+                            <span class="legend-item"><span class="legend-color bg-blue"></span>HXR Neupert Precursor</span>
+                        </div>
                         <div class="forecast-status">
                             <span class="widget-label">CURRENT PROBABILITY (30M HORIZON)</span>
                             <span class="forecast-percentage" id="current-prob-text">0.0%</span>
@@ -106,6 +148,36 @@
                         <div class="empty-state">
                             <i data-lucide="shield-check" class="empty-icon text-green"></i>
                             <p>All space environments nominal. No active alerts.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Causal What-If Simulation -->
+                <div class="dashboard-card whatif-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i data-lucide="sliders" class="card-icon text-yellow"></i>
+                            <h2>Causal What-If Simulation</h2>
+                        </div>
+                    </div>
+                    <div class="whatif-controls">
+                        <div class="control-group" style="margin-bottom: 12px;">
+                            <div class="control-label" style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">
+                                <span>SXR FLUX MULTIPLIER</span>
+                                <span class="control-value" id="solexs-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0x</span>
+                            </div>
+                            <input type="range" id="solexs-mult-slider" min="0.1" max="10.0" step="0.1" value="1.0" class="slider" style="width: 100%;">
+                        </div>
+                        <div class="control-group" style="margin-bottom: 12px;">
+                            <div class="control-label" style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">
+                                <span>HXR RATE MULTIPLIER</span>
+                                <span class="control-value" id="hel1os-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0x</span>
+                            </div>
+                            <input type="range" id="hel1os-mult-slider" min="0.1" max="10.0" step="0.1" value="1.0" class="slider" style="width: 100%;">
+                        </div>
+                        <div class="whatif-result" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 12px; border-top: 1px dashed var(--border-card);">
+                            <span class="widget-label" style="font-size: 9px; font-weight: 600; color: var(--text-muted); letter-spacing: 1px;">HYPOTHETICAL FORECAST PROBABILITY</span>
+                            <span class="forecast-percentage" id="whatif-prob-text" style="font-family: var(--font-value); font-size: 24px; font-weight: 700; color: var(--color-forecast);">0.0%</span>
                         </div>
                     </div>
                 </div>
