@@ -56,6 +56,18 @@ if FASTAPI_AVAILABLE:
         latency_seconds: float
         details: Dict[str, Any]
 
+    class PipelineConfigSubmission(BaseModel):
+        mode: str
+        solexs_dir: str
+        hel1os_dir: str
+        start_time: str
+        end_time: str
+        speed_multiplier: float
+
+    class PipelineSpeedSubmission(BaseModel):
+        speed_multiplier: float
+
+
 def lttb_downsample(data: np.ndarray, threshold: int) -> np.ndarray:
     n_points = len(data)
     if threshold >= n_points or threshold <= 2:
@@ -103,7 +115,23 @@ def lttb_downsample(data: np.ndarray, threshold: int) -> np.ndarray:
 # Global app setup
 if FASTAPI_AVAILABLE:
     app = FastAPI(title="Aditya-L1 Solar Flare Intelligence Platform API")
-    
+
+    def load_config_json() -> dict:
+        config_path = os.environ.get("SOLAR_PIPELINE_CONFIG", "config.json")
+        if not os.path.exists(config_path):
+            config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "config.json")
+        if os.path.exists(config_path):
+            with open(config_path, "r") as f:
+                return json.load(f)
+        return {}
+
+    def save_config_json(data: dict):
+        config_path = os.environ.get("SOLAR_PIPELINE_CONFIG", "config.json")
+        if not os.path.exists(config_path):
+            config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "config.json")
+        with open(config_path, "w") as f:
+            json.dump(data, f, indent=2)
+
     class ConnectionManager:
         def __init__(self):
             self.active_connections: List[WebSocket] = []
@@ -168,6 +196,91 @@ if FASTAPI_AVAILABLE:
         return {
             "solexs": [{"time": int(r[0]), "val": float(r[1])} for r in solexs_sampled],
             "hel1os": [{"time": int(r[0]), "val": float(r[1])} for r in hel1os_sampled]
+        }
+
+    @app.get("/api/pipeline/config")
+    async def get_pipeline_config():
+        config_data = load_config_json()
+        return config_data.get("pipeline", {})
+
+    @app.post("/api/pipeline/config")
+    async def post_pipeline_config(payload: PipelineConfigSubmission):
+        if payload.mode not in ["simulator", "real"]:
+            raise HTTPException(status_code=400, detail="mode must be 'simulator' or 'real'")
+        if not (0.1 <= payload.speed_multiplier <= 100.0):
+            raise HTTPException(status_code=400, detail="speed_multiplier must be between 0.1 and 100.0")
+        if payload.start_time:
+            try:
+                pd.to_datetime(payload.start_time)
+            except Exception:
+                raise HTTPException(status_code=400, detail="start_time is not a valid ISO datetime")
+        if payload.end_time:
+            try:
+                pd.to_datetime(payload.end_time)
+            except Exception:
+                raise HTTPException(status_code=400, detail="end_time is not a valid ISO datetime")
+        
+        solexs_dir = payload.solexs_dir.strip().strip('"').strip("'")
+        hel1os_dir = payload.hel1os_dir.strip().strip('"').strip("'")
+        
+        if os.path.isfile(solexs_dir):
+            solexs_dir = os.path.dirname(solexs_dir)
+        if os.path.isfile(hel1os_dir):
+            hel1os_dir = os.path.dirname(hel1os_dir)
+            
+        config_data = load_config_json()
+        if "pipeline" not in config_data:
+            config_data["pipeline"] = {}
+        config_data["pipeline"].update({
+            "mode": payload.mode,
+            "solexs_dir": solexs_dir,
+            "hel1os_dir": hel1os_dir,
+            "start_time": payload.start_time,
+            "end_time": payload.end_time,
+            "speed_multiplier": payload.speed_multiplier
+        })
+        save_config_json(config_data)
+        return {"status": "SUCCESS"}
+
+    @app.post("/api/pipeline/speed")
+    async def post_pipeline_speed(payload: PipelineSpeedSubmission):
+        if not (0.1 <= payload.speed_multiplier <= 100.0):
+            raise HTTPException(status_code=400, detail="speed_multiplier must be between 0.1 and 100.0")
+        
+        config_data = load_config_json()
+        if "pipeline" not in config_data:
+            config_data["pipeline"] = {}
+        config_data["pipeline"]["speed_multiplier"] = payload.speed_multiplier
+        save_config_json(config_data)
+        return {"status": "SUCCESS"}
+
+    @app.get("/api/pipeline/files")
+    async def get_pipeline_files():
+        config_data = load_config_json()
+        pipeline_cfg = config_data.get("pipeline", {})
+        solexs_dir = pipeline_cfg.get("solexs_dir", "").strip().strip('"').strip("'")
+        hel1os_dir = pipeline_cfg.get("hel1os_dir", "").strip().strip('"').strip("'")
+        
+        if os.path.isfile(solexs_dir):
+            solexs_dir = os.path.dirname(solexs_dir)
+        if os.path.isfile(hel1os_dir):
+            hel1os_dir = os.path.dirname(hel1os_dir)
+            
+        from ..ingestion.fits_parser import AdityadL1FitsParser
+        parser = AdityadL1FitsParser(solexs_dir, hel1os_dir)
+        try:
+            files = parser.scan_and_sort_files()
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to scan files: {str(e)}")
+            
+        solexs_names = [os.path.basename(f) for f in files.get("solexs", [])]
+        hel1os_names = [os.path.basename(f) for f in files.get("hel1os", [])]
+        
+        return {
+            "solexs": solexs_names,
+            "hel1os": hel1os_names,
+            "solexs_count": len(solexs_names),
+            "hel1os_count": len(hel1os_names)
         }
 
     @app.get("/api/flares")

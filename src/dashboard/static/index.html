@@ -17,6 +17,60 @@
     <div class="glow-orb orb-1"></div>
     <div class="glow-orb orb-2"></div>
 
+    <!-- Pre-flight Configuration Overlay -->
+    <div id="preflight-overlay" class="overlay-container">
+        <div class="preflight-panel">
+            <h2>SFD v2 — Configure Data Source</h2>
+            
+            <div class="form-group">
+                <label class="radio-container">Live Simulator
+                    <input type="radio" name="source-mode" value="simulator" checked>
+                </label>
+                <label class="radio-container">Real FITS Data
+                    <input type="radio" name="source-mode" value="real">
+                </label>
+            </div>
+            
+            <div id="real-fields" style="display: none;">
+                <div class="input-group">
+                    <label for="solexs-dir">SoLEXS Folder Path</label>
+                    <input type="text" id="solexs-dir" placeholder="e.g. C:\Project\data  (enter the folder path, not a file path)">
+                    <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Enter the folder containing your files, not an individual file path.</span>
+                </div>
+                <div class="input-group">
+                    <label for="hel1os-dir">HEL1OS Folder Path</label>
+                    <input type="text" id="hel1os-dir" placeholder="e.g. C:\Project\data  (enter the folder path, not a file path)">
+                    <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Enter the folder containing your files, not an individual file path.</span>
+                </div>
+                <button type="button" id="scan-btn" class="action-btn">Scan Files</button>
+                <div id="scan-result" class="scan-result-text"></div>
+            </div>
+            
+            <div class="time-fields">
+                <div class="input-group">
+                    <label for="start-time-input">Start Time (Optional)</label>
+                    <input type="datetime-local" id="start-time-input">
+                </div>
+                <div class="input-group">
+                    <label for="end-time-input">End Time (Optional)</label>
+                    <input type="datetime-local" id="end-time-input">
+                </div>
+            </div>
+            
+            <div class="speed-group">
+                <div class="control-label">
+                    <span id="preflight-speed-label">Playback Speed (x):</span>
+                </div>
+                <input type="number" id="preflight-speed-slider" min="0.1" max="100" step="0.1" value="1.0" class="number-input" style="width: 100%;">
+            </div>
+            
+            <div class="button-group">
+                <button id="start-analysis-btn" class="start-btn">Start Analysis</button>
+                <button id="skip-config-btn" class="skip-btn">Skip / Use Current Config</button>
+            </div>
+        </div>
+    </div>
+
     <div class="app-container">
         <!-- Main Glassmorphic Header -->
         <header class="main-header">
@@ -68,6 +122,13 @@
                     <div class="status-widget">
                         <span class="widget-label">WARNING LEAD TIME</span>
                         <span class="status-val" id="lead-time-val" style="color: var(--text-secondary);">--</span>
+                    </div>
+
+                    <div class="status-widget">
+                        <span class="widget-label" id="speed-slider-label">Speed:</span>
+                        <div class="status-indicator">
+                            <input type="number" id="header-speed-slider" min="0.1" max="100" step="0.1" value="1.0" class="number-input" style="width: 100px; margin: 0;">
+                        </div>
                     </div>
 
                     <div class="status-widget hide-mobile">
@@ -164,16 +225,16 @@
                         <div class="control-group" style="margin-bottom: 12px;">
                             <div class="control-label" style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">
                                 <span>SXR FLUX MULTIPLIER</span>
-                                <span class="control-value" id="solexs-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0x</span>
+                                <span class="control-value" id="solexs-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0</span>
                             </div>
-                            <input type="range" id="solexs-mult-slider" min="0.1" max="10.0" step="0.1" value="1.0" class="slider" style="width: 100%;">
+                            <input type="number" id="solexs-mult-slider" min="0.1" max="10" step="0.1" value="1.0" class="number-input" style="width: 100%;">
                         </div>
                         <div class="control-group" style="margin-bottom: 12px;">
                             <div class="control-label" style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">
                                 <span>HXR RATE MULTIPLIER</span>
-                                <span class="control-value" id="hel1os-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0x</span>
+                                <span class="control-value" id="hel1os-mult-val" style="font-family: var(--font-value); color: var(--color-forecast);">1.0</span>
                             </div>
-                            <input type="range" id="hel1os-mult-slider" min="0.1" max="10.0" step="0.1" value="1.0" class="slider" style="width: 100%;">
+                            <input type="number" id="hel1os-mult-slider" min="0.1" max="10" step="0.1" value="1.0" class="number-input" style="width: 100%;">
                         </div>
                         <div class="whatif-result" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 12px; border-top: 1px dashed var(--border-card);">
                             <span class="widget-label" style="font-size: 9px; font-weight: 600; color: var(--text-muted); letter-spacing: 1px;">HYPOTHETICAL FORECAST PROBABILITY</span>

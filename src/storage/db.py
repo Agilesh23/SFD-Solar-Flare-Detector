@@ -148,7 +148,7 @@ class SolarFlareDatabase:
         with self.get_connection() as conn:
             df = pd.read_sql_query(query, conn, params=(start_time.isoformat(), end_time.isoformat()))
         if not df.empty:
-            df['timestamp'] = pd.to_datetime(df['timestamp'])
+            df['timestamp'] = pd.to_datetime(df['timestamp'], format='ISO8601', utc=True)
         return df
 
     def register_flare_event(self, start_time: datetime, peak_time: datetime, end_time: datetime, peak_flux: float, flare_class: str, confidence: float,

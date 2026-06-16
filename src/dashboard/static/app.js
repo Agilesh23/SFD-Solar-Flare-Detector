@@ -288,15 +288,17 @@ function startModelStatusPolling() {
 // Debounced What-if implementation
 let whatifTimeout;
 function debouncedWhatIf() {
-    solexsMultVal.innerText = `${parseFloat(solexsMultSlider.value).toFixed(1)}x`;
-    hel1osMultVal.innerText = `${parseFloat(hel1osMultSlider.value).toFixed(1)}x`;
+    const sxr = parseFloat(solexsMultSlider.value) || 1.0;
+    const hxr = parseFloat(hel1osMultSlider.value) || 1.0;
+    solexsMultVal.innerText = `${sxr.toFixed(1)}`;
+    hel1osMultVal.innerText = `${hxr.toFixed(1)}`;
     clearTimeout(whatifTimeout);
     whatifTimeout = setTimeout(updateWhatIfForecast, 150);
 }
 
 async function updateWhatIfForecast() {
-    const sxrMult = parseFloat(solexsMultSlider.value);
-    const hxrMult = parseFloat(hel1osMultSlider.value);
+    const sxrMult = parseFloat(solexsMultSlider.value) || 1.0;
+    const hxrMult = parseFloat(hel1osMultSlider.value) || 1.0;
     
     try {
         const response = await fetch(`/api/forecast/whatif?solexs_mult=${sxrMult}&hel1os_mult=${hxrMult}`);
@@ -514,15 +516,220 @@ function addAlertToUI(alert) {
     alertsList.insertBefore(div, alertsList.firstChild);
 }
 
-// Onload setup
-window.addEventListener("DOMContentLoaded", () => {
-    initCharts();
-    initIcons();
+let speedDebounceTimeout;
+function handleHeaderSpeedChange() {
+    const label = document.getElementById("speed-slider-label");
+    const slider = document.getElementById("header-speed-slider");
+    if (!label || !slider) return;
+    const val = parseFloat(slider.value) || 1.0;
+    const valStr = val.toFixed(1);
+    label.innerText = `Speed: ${valStr}`;
+    
+    clearTimeout(speedDebounceTimeout);
+    speedDebounceTimeout = setTimeout(async () => {
+        try {
+            await fetch("/api/pipeline/speed", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ speed_multiplier: val })
+            });
+        } catch (e) {
+            console.error("Failed to update pipeline speed:", e);
+        }
+    }, 500);
+}
+
+async function handleScanFiles() {
+    const solexsDir = document.getElementById("solexs-dir").value;
+    const hel1osDir = document.getElementById("hel1os-dir").value;
+    const scanResult = document.getElementById("scan-result");
+    if (!scanResult) return;
+    
+    scanResult.innerText = "Scanning directories...";
+    scanResult.style.color = "var(--text-secondary)";
+    
+    try {
+        const currentConfigResp = await fetch("/api/pipeline/config");
+        const currentConfig = await currentConfigResp.json();
+        
+        await fetch("/api/pipeline/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                mode: "real",
+                solexs_dir: solexsDir,
+                hel1os_dir: hel1osDir,
+                start_time: currentConfig.start_time || "",
+                end_time: currentConfig.end_time || "",
+                speed_multiplier: currentConfig.speed_multiplier || 1.0
+            })
+        });
+        
+        const filesResp = await fetch("/api/pipeline/files");
+        const files = await filesResp.json();
+        
+        if (files.detail) {
+            scanResult.innerText = `Error: ${files.detail}`;
+            scanResult.style.color = "var(--color-danger)";
+        } else {
+            let range = "no files";
+            if (files.solexs_count > 0 && files.hel1os_count > 0) {
+                range = `${files.solexs_first} to ${files.hel1os_last}`;
+            } else if (files.solexs_count > 0) {
+                range = `${files.solexs_first} to ${files.solexs_last}`;
+            } else if (files.hel1os_count > 0) {
+                range = `${files.hel1os_first} to ${files.hel1os_last}`;
+            }
+            scanResult.innerText = `Found ${files.solexs_count} SoLEXS files, ${files.hel1os_count} HEL1OS files covering [${range}]`;
+            scanResult.style.color = "var(--color-success)";
+        }
+    } catch (e) {
+        scanResult.innerText = `Scan failed: ${e.message}`;
+        scanResult.style.color = "var(--color-danger)";
+    }
+}
+
+async function handleStartAnalysis() {
+    const mode = document.querySelector('input[name="source-mode"]:checked').value;
+    const solexsDir = document.getElementById("solexs-dir").value;
+    const hel1osDir = document.getElementById("hel1os-dir").value;
+    const speed = parseFloat(document.getElementById("preflight-speed-slider").value) || 1.0;
+    
+    const rawStart = document.getElementById("start-time-input").value; // "2026-06-12T00:00"
+    const rawEnd = document.getElementById("end-time-input").value;
+    
+    // Treat datetime-local values as UTC by appending :00Z, NOT passing through new Date()
+    // which would apply the browser's local timezone offset and corrupt the stored UTC times.
+    const startTime = rawStart ? (rawStart.endsWith('Z') ? rawStart : rawStart + ':00Z') : null;
+    const endTime = rawEnd ? (rawEnd.endsWith('Z') ? rawEnd : rawEnd + ':00Z') : null;
+    
+    try {
+        const resp = await fetch("/api/pipeline/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                mode: mode,
+                solexs_dir: solexsDir,
+                hel1os_dir: hel1osDir,
+                start_time: startTime,
+                end_time: endTime,
+                speed_multiplier: speed
+            })
+        });
+        
+        const result = await resp.json();
+        if (result.detail) {
+            alert(`Configuration failed: ${result.detail}`);
+            return;
+        }
+        
+        const headerSlider = document.getElementById("header-speed-slider");
+        if (headerSlider) {
+            headerSlider.value = speed;
+            document.getElementById("speed-slider-label").innerText = `Speed: ${speed.toFixed(1)}x`;
+        }
+        
+        closePreflightAndStart();
+    } catch (e) {
+        alert(`Failed to start analysis: ${e.message}`);
+    }
+}
+
+function closePreflightAndStart() {
+    document.getElementById("preflight-overlay").style.display = "none";
     loadHistoricalData();
     loadFlareCatalog();
     loadAlerts();
     startModelStatusPolling();
     connectWebSocket();
+}
+
+// Onload setup
+window.addEventListener("DOMContentLoaded", async () => {
+    initCharts();
+    initIcons();
+    
+    // Pre-populate pre-flight configuration from database/file config settings
+    try {
+        const configResp = await fetch("/api/pipeline/config");
+        const currentConfig = await configResp.json();
+        
+        if (currentConfig) {
+            if (currentConfig.mode === "real") {
+                document.querySelector('input[name="source-mode"][value="real"]').checked = true;
+                document.getElementById("real-fields").style.display = "block";
+            } else {
+                document.querySelector('input[name="source-mode"][value="simulator"]').checked = true;
+                document.getElementById("real-fields").style.display = "none";
+            }
+            
+            document.getElementById("solexs-dir").value = currentConfig.solexs_dir || "";
+            document.getElementById("hel1os-dir").value = currentConfig.hel1os_dir || "";
+            
+            if (currentConfig.start_time) {
+                // Convert UTC ISO to local YYYY-MM-DDTHH:MM format
+                const localStart = new Date(currentConfig.start_time).toISOString().slice(0, 16);
+                document.getElementById("start-time-input").value = localStart;
+            }
+            if (currentConfig.end_time) {
+                const localEnd = new Date(currentConfig.end_time).toISOString().slice(0, 16);
+                document.getElementById("end-time-input").value = localEnd;
+            }
+            
+            const speed = currentConfig.speed_multiplier || 1.0;
+            document.getElementById("preflight-speed-slider").value = speed;
+            document.getElementById("preflight-speed-label").innerText = `Playback Speed (x): ${speed.toFixed(1)}`;
+            
+            const headerSlider = document.getElementById("header-speed-slider");
+            if (headerSlider) {
+                headerSlider.value = speed;
+                document.getElementById("speed-slider-label").innerText = `Speed: ${speed.toFixed(1)}`;
+            }
+        }
+    } catch (e) {
+        console.error("Failed to load initial pipeline configuration:", e);
+    }
+    
+    // Preflight Overlay Event Wiring
+    const modeRadios = document.querySelectorAll('input[name="source-mode"]');
+    const realFields = document.getElementById("real-fields");
+    modeRadios.forEach(radio => {
+        radio.addEventListener("change", () => {
+            if (radio.value === "real") {
+                realFields.style.display = "block";
+            } else {
+                realFields.style.display = "none";
+            }
+        });
+    });
+    
+    const preflightSlider = document.getElementById("preflight-speed-slider");
+    const preflightLabel = document.getElementById("preflight-speed-label");
+    if (preflightSlider && preflightLabel) {
+        preflightSlider.addEventListener("input", () => {
+            preflightLabel.innerText = `Playback Speed (x): ${(parseFloat(preflightSlider.value) || 1.0).toFixed(1)}`;
+        });
+    }
+    
+    const headerSpeedSlider = document.getElementById("header-speed-slider");
+    if (headerSpeedSlider) {
+        headerSpeedSlider.addEventListener("input", handleHeaderSpeedChange);
+    }
+    
+    const scanBtn = document.getElementById("scan-btn");
+    if (scanBtn) {
+        scanBtn.addEventListener("click", handleScanFiles);
+    }
+    
+    const startAnalysisBtn = document.getElementById("start-analysis-btn");
+    if (startAnalysisBtn) {
+        startAnalysisBtn.addEventListener("click", handleStartAnalysis);
+    }
+    
+    const skipConfigBtn = document.getElementById("skip-config-btn");
+    if (skipConfigBtn) {
+        skipConfigBtn.addEventListener("click", closePreflightAndStart);
+    }
     
     // Sliders setup
     if (solexsMultSlider) {

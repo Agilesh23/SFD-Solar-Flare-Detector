@@ -25,6 +25,8 @@ from src.alerting.router import AlertRouter
 from src.storage.db import SolarFlareDatabase, LiveStateCache
 from mlops.monitoring.drift_detector import SolarDriftDetector
 
+SOLEXS_COUNTS_TO_FLUX = 1.0e-9  # approximate counts/s to W/m² scaling
+
 # Configure structured JSON logging for daemon
 configure_structured_logging(logging.INFO)
 logger = logging.getLogger("SolarPipelineDaemon")
@@ -92,36 +94,109 @@ class SolarPipelineDaemon:
     def run(self):
         logger.info("SFD v2.0.0 — Solar Flare Detector pipeline daemon starting.")
         logger.info("Initializing Telemetry Daemon...")
-        sim = SolarFlareSimulator()
         
-        # Model Registry Check: If no pre-trained model exists in models/latest/, train one inline
-        latest_meta_path = os.path.join("models", "latest", "metadata.json")
-        if not os.path.exists(latest_meta_path):
-            logger.info("No pre-trained forecasting model found. Generating baseline training dataset...")
-            hist_df = sim.generate_batch_dataset(duration_hours=24)
-            hist_processed = self.processor.process_telemetry_batch(hist_df)
-            hist_feats = self.extractor.compute_features(hist_processed.rename(columns={
-                "solexs_flux_clean": "solexs_flux",
-                "solexs_bg_flux": "solexs_bg",
-                "hel1os_flux_clean": "hel1os_flux",
-                "hel1os_bg_flux": "hel1os_bg"
-            }))
-            logger.info("Training baseline model...")
-            self.forecaster.train(hist_feats)
-            self.db.write_aligned_states_batch(hist_processed)
+        pipeline_cfg = self.config.get_section("pipeline")
+        mode = pipeline_cfg.get("mode", "simulator")
+        
+        if mode == "real":
+            from src.ingestion.fits_parser import AdityadL1FitsParser
+            solexs_dir = pipeline_cfg.get("solexs_dir", "")
+            hel1os_dir = pipeline_cfg.get("hel1os_dir", "")
+            parser = AdityadL1FitsParser(solexs_dir, hel1os_dir)
+            files = parser.scan_and_sort_files()
+            logger.info(f"Real Data Mode: Found {len(files['solexs'])} SoLEXS files and {len(files['hel1os'])} HEL1OS files.")
             
-        stream = sim.stream_live()
-        logger.info("Starting live processing loop at 1 Hz...")
+            start_time = None
+            end_time = None
+            st_str = pipeline_cfg.get("start_time")
+            et_str = pipeline_cfg.get("end_time")
+            if st_str:
+                start_time = pd.to_datetime(st_str, utc=True).to_pydatetime()
+            if et_str:
+                end_time = pd.to_datetime(et_str, utc=True).to_pydatetime()
+                
+            df_day = parser.load_day(files["solexs"], files["hel1os"], start_time=start_time, end_time=end_time)
+            
+            drift_detector = self.drift_detector
+            feature_extractor = self.extractor
+            if mode == "real" and drift_detector is not None and len(df_day) >= 300:
+                baseline_rows = df_day.head(300)
+                baseline_features = []
+                for _, row in baseline_rows.iterrows():
+                    try:
+                        features = feature_extractor.compute_features(row.to_dict())
+                        if features is not None:
+                            baseline_features.append(list(features.values()))
+                    except Exception:
+                        continue
+                if len(baseline_features) >= 50:
+                    drift_detector.baseline = np.array(baseline_features)
+                    logger.info("Drift baseline rebuilt from first %d real rows", len(baseline_features))
+                    
+            stream = parser.iter_rows(df_day, speed_multiplier=pipeline_cfg.get("speed_multiplier", 1.0))
+        else:
+            sim = SolarFlareSimulator()
+            
+            # Model Registry Check: If no pre-trained model exists in models/latest/, train one inline
+            latest_meta_path = os.path.join("models", "latest", "metadata.json")
+            if not os.path.exists(latest_meta_path):
+                logger.info("No pre-trained forecasting model found. Generating baseline training dataset...")
+                hist_df = sim.generate_batch_dataset(duration_hours=24)
+                hist_processed = self.processor.process_telemetry_batch(hist_df)
+                hist_feats = self.extractor.compute_features(hist_processed.rename(columns={
+                    "solexs_flux_clean": "solexs_flux",
+                    "solexs_bg_flux": "solexs_bg",
+                    "hel1os_flux_clean": "hel1os_flux",
+                    "hel1os_bg_flux": "hel1os_bg"
+                }))
+                logger.info("Training baseline model...")
+                self.forecaster.train(hist_feats)
+                self.db.write_aligned_states_batch(hist_processed)
+                
+            stream = sim.stream_live()
+            
+        logger.info("Starting live processing loop...")
+        last_speed_check_time = 0.0
         
         for packet_raw in stream:
             loop_start = time.time()
             self.registry.set_gauge("daemon_heartbeat_timestamp", loop_start)
             
+            # Check for live speed multiplier updates every 5 seconds
+            if loop_start - last_speed_check_time >= 5.0:
+                last_speed_check_time = loop_start
+                try:
+                    config_path = os.environ.get("SOLAR_PIPELINE_CONFIG", "config.json")
+                    if not os.path.exists(config_path):
+                        config_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+                    if os.path.exists(config_path):
+                        with open(config_path, "r") as f:
+                            raw_cfg = json.load(f)
+                        new_mult = raw_cfg.get("pipeline", {}).get("speed_multiplier", 1.0)
+                        if mode == "real":
+                            if parser.current_speed != new_mult:
+                                logger.info(f"Dynamic speed update: updating playback speed from {parser.current_speed} to {new_mult}")
+                                parser.current_speed = new_mult
+                except Exception as ce:
+                    logger.error(f"Failed to check speed multiplier config updates: {str(ce)}")
+            
             try:
-                ts = datetime.fromisoformat(packet_raw["timestamp"])
+                # Map keys and set dtf if from real data source
+                if packet_raw.get("source") == "real":
+                    raw_counts = packet_raw.get("solexs_counts") or 0.0
+                    packet_raw["solexs_flux_measured"] = float(raw_counts) * SOLEXS_COUNTS_TO_FLUX
+                    packet_raw["hel1os_flux_measured"] = packet_raw.get("hel1os_flux")
+                    packet_raw["solexs_dtf"] = 0.0
+                    packet_raw["hel1os_dtf"] = 0.0
+                
+                ts = packet_raw["timestamp"]
+                if isinstance(ts, str):
+                    ts = datetime.fromisoformat(ts)
+                elif hasattr(ts, "to_pydatetime"):
+                    ts = ts.to_pydatetime()
                 
                 # Dynamic energy-band partitioning to feed the physical bremsstrahlung solver
-                if packet_raw["solexs_flux_measured"] is not None:
+                if packet_raw["solexs_flux_measured"] is not None and packet_raw.get("source") != "real":
                     # Partition SXR into low (3-10 keV) and high (10-25 keV) channels
                     low_frac = 0.70 + np.random.normal(0, 0.01)
                     high_frac = 0.30 + np.random.normal(0, 0.005)
@@ -136,13 +211,20 @@ class SolarPipelineDaemon:
                     solexs_low_dtf = None
                     solexs_high_dtf = None
                 
-                solexs_raw = {
-                    "timestamp": ts,
-                    "solexs_low_measured": solexs_low_measured,
-                    "solexs_low_dtf": solexs_low_dtf,
-                    "solexs_high_measured": solexs_high_measured,
-                    "solexs_high_dtf": solexs_high_dtf
-                }
+                if packet_raw.get("source") == "real":
+                    solexs_raw = {
+                        "timestamp": ts,
+                        "solexs_flux_measured": packet_raw["solexs_flux_measured"],
+                        "solexs_dtf": packet_raw["solexs_dtf"]
+                    }
+                else:
+                    solexs_raw = {
+                        "timestamp": ts,
+                        "solexs_low_measured": solexs_low_measured,
+                        "solexs_low_dtf": solexs_low_dtf,
+                        "solexs_high_measured": solexs_high_measured,
+                        "solexs_high_dtf": solexs_high_dtf
+                    }
                 
                 hel1os_raw = {
                     "timestamp": ts,
@@ -285,11 +367,16 @@ class SolarPipelineDaemon:
                         "drift_detected": bool(drift_detected),
                         "drift_p_value": float(drift_p_value)
                     }
+                    if mode == "real":
+                        ws_payload["replay_timestamp"] = ts.isoformat()
                     self._submit_telemetry_to_server(ws_payload)
 
                 # Track performance metrics
                 execution_time = time.time() - loop_start
-                ingestion_lag = (datetime.now(timezone.utc) - ts).total_seconds()
+                if mode == "real":
+                    ingestion_lag = 0.0
+                else:
+                    ingestion_lag = (datetime.now(timezone.utc) - ts).total_seconds()
                 
                 self.registry.set_gauge("pipeline_processing_time_seconds", execution_time)
                 self.registry.set_gauge("pipeline_ingestion_lag_seconds", ingestion_lag)
