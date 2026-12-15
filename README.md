@@ -1,5 +1,8 @@
 # Solar Flare Detector (SFD) v2
 
+<p align="center"><img src="docs/dashboard.gif" alt="SFD dashboard replaying a C-class flare: X-ray light curves rise, the GOES class updates live and the 30-minute flare probability climbs to 95%" width="100%"></p>
+<p align="center"><sub>The live dashboard replaying the 12 June C-class flare at 20× speed: SoLEXS/HEL1OS light curves, live GOES class, drift alerts and the 30-minute flare forecast.</sub></p>
+
 An end-to-end automated space weather processing pipeline designed to ingest, align, nowcast, and forecast solar flares using telemetry from ISRO's Aditya-L1 satellite. This system integrates real-time data ingestion, physics-based telemetry processing, machine learning forecasting, statistical drift monitoring, and an interactive dashboard.
 
 ---
